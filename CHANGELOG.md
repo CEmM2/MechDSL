@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Fixed — generated hardening value and slope are a consistent pair at p = 0
+
+- **`mechdsl-lawgen` no longer floors a fractional power of the plastic strain separately in `get_R` and `get_dR`.** The hard floor was applied after differentiation, so for `R = A + B*p**n` the carrier emitted `B*ti.pow(ti.max(peeq, 1e-12), n)` (flat below `1e-12`) next to `B*n*ti.pow(ti.max(peeq, 1e-12), n - 1)` (about `B*n*1e12**(1 - n)` there). A return-map Newton line search started at a virgin point could stall on that pair. The emitter now rewrites `(p + c)**e` with a non-integer `e` (including `sqrt`) in `R` to `(ti.max(p + c, 0.0) + eps)**e` before `sympy.diff`, so `get_dR` is the exact derivative of `get_R` for every `p >= 0`, and `R(0)` keeps the value it had (`A + B*eps**n`).
+- **New `TiconstitTarget.hardening_regularisation`** (default `1e-12`, positive finite float) sets `eps`. The shift is a new marker, `guard_transforms.GuardShift`, with the rewrite pass `regularise_hardening`; `GuardFloor` and `GuardSignedFloor` are unchanged and still guard `log`, fractional powers of parameters (`p0**n`), the rate and thermal factors, and denominators.
+- Tests: `tests/lawgen/test_hardening_regularisation.py` runs emitted carriers for Johnson-Cook-, Zerilli-Armstrong- and Swift-Voce-shaped laws symbolically (`d(get_R)/dp == get_dR`) and against finite differences at `p = 0, 1e-15, 1e-12, 1e-9, 1e-3` in float64 and float32. `test_carrier_emitter.py::TestDerivativeCorrectness` now checks the regularised Swift derivative.
+
 ## [0.2.2] - 2026-11-12
 
 ### Added — `algo2code` NumPy backend

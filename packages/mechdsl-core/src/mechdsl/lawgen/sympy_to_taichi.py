@@ -56,6 +56,7 @@ from mechdsl.lawgen.guard_transforms import (
     GUARD_FLOOR_LITERAL,
     GUARD_FLOOR_NEG_LITERAL,
     GuardFloor,
+    GuardShift,
     GuardSignedFloor,
     inject_guards,
 )
@@ -155,7 +156,7 @@ MATH_TO_TAICHI: dict[str, str] = {
 # would be mis-reported as an unmapped node. (``sp.Max``/``sp.Min`` are
 # ``MinMaxBase``, not ``sp.Function``, so they never appear in that sweep and do
 # not need listing here.)
-_SUPPORTED_FUNCTION_NODES: frozenset[str] = frozenset({"Piecewise"})
+_SUPPORTED_FUNCTION_NODES: frozenset[str] = frozenset({"Piecewise", "GuardShift"})
 
 
 class TaichiExprPrinter(StrPrinter):
@@ -374,7 +375,10 @@ GuardFloor` / :class:`~mechdsl.lawgen.guard_transforms.GuardSignedFloor`
     * ``GuardFloor(arg)``       → ``ti.max(<arg>, 1e-12)`` (positive-domain floor).
     * ``GuardSignedFloor(arg)`` → ``ti.select(<arg> >= 0, ti.max(<arg>, 1e-12),
       ti.min(<arg>, -1e-12))`` (sign-preserving denominator guard).
-    * ``Pow`` whose base is a floored marker and whose exponent is not the
+    * ``GuardShift(arg, eps)``  → ``(ti.max(<arg>, 0.0) + <eps>)`` (smooth shift
+      of a hardening base; ``eps`` printed with ``repr(float)``, so the default
+      is ``1e-12``).
+    * ``Pow`` whose base is a floored or shifted marker and whose exponent is not the
       ``sqrt`` half → ``ti.pow(ti.max(base, 1e-12), exp)`` (matching Cycle 0's
       ``swift_voce.py`` ``get_R``: a floored base is emitted through ``ti.pow``,
       not the base printer's ``**``). This holds for a *negative* fractional
@@ -389,6 +393,15 @@ GuardFloor` / :class:`~mechdsl.lawgen.guard_transforms.GuardSignedFloor`
     def _print_GuardFloor(self, expr: GuardFloor) -> str:
         """Render the positive-domain floor marker as ``ti.max(arg, 1e-12)``."""
         return f"{MATH_TO_TAICHI['Max']}({self._print(expr.args[0])}, {GUARD_FLOOR_LITERAL})"
+
+    def _print_GuardShift(self, expr: GuardShift) -> str:
+        """Render the smooth shift as ``(ti.max(arg, 0.0) + eps)``.
+
+        Parenthesised so it stays one operand wherever CSE places it.
+        """
+        arg = self._print(expr.args[0])
+        eps = repr(float(expr.args[1]))
+        return f"({MATH_TO_TAICHI['Max']}({arg}, 0.0) + {eps})"
 
     def _print_GuardSignedFloor(self, expr: GuardSignedFloor) -> str:
         """Render the sign-preserving denominator guard.
@@ -417,7 +430,7 @@ GuardFloor` / :class:`~mechdsl.lawgen.guard_transforms.GuardSignedFloor`
         formats the division and renders the marker via ``_print_GuardSignedFloor``.
         """
         base = expr.base
-        if isinstance(base, GuardFloor) and expr.exp is not sp.S.Half:
+        if isinstance(base, (GuardFloor, GuardShift)) and expr.exp is not sp.S.Half:
             return f"{MATH_TO_TAICHI['pow']}({self._print(base)}, {self._print(expr.exp)})"
         return super()._print_Pow(expr, rational=rational)
 
