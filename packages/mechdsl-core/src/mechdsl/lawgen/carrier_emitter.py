@@ -44,6 +44,13 @@ Design rules
   variable (R,dR → ``peeq``; H,dH → ``edot``; Q,dQ → ``T``), then lowered with
   the same guards. The generator never hand-writes a derivative — it differentiates
   the authored factor, so a factor and its derivative can never drift.
+* **Hardening regularised before differentiation.** Fractional powers of
+  ``p + c`` in ``R`` are shifted by ``target.hardening_regularisation``
+  (:func:`~mechdsl.lawgen.guard_transforms.regularise_hardening`) *before*
+  ``sympy.diff``, so ``get_dR`` is the exact derivative of ``get_R`` down to
+  ``p = 0``. The hard floors that :func:`lower_expression` injects afterwards
+  act on each method separately; applied to such a power they would leave ``R``
+  flat below the floor while ``dR`` stays steep.
 * **Frozen lowerer APIs, reused verbatim.** ``lower_expression(exprs, *,
   guards=True, target=...)``, :class:`~mechdsl.lawgen.sympy_to_taichi.LoweredExpr`,
   and :meth:`~mechdsl.lawgen.budgets.BudgetChecker.check_all` are called by name,
@@ -75,6 +82,7 @@ import sympy as sp
 
 from mechdsl.lawgen.budgets import BudgetChecker
 from mechdsl.lawgen.contracts import PlasticityCarrierSpec, TiconstitTarget
+from mechdsl.lawgen.guard_transforms import regularise_hardening
 from mechdsl.lawgen.sympy_to_taichi import LoweredExpr, lower_expression
 
 if TYPE_CHECKING:
@@ -167,6 +175,22 @@ def _diff_primary(spec: PlasticityCarrierSpec, role: str) -> sp.Symbol | None:
     """
     primary_name = METHOD_PRIMARY_VARIABLE[role]
     return spec.variable_bindings.get(primary_name)
+
+
+def _regularised_factors(
+    spec: PlasticityCarrierSpec, target: TiconstitTarget
+) -> dict[str, sp.Expr]:
+    """Return the R/H/Q factors as lowered and differentiated by :func:`emit_carrier`.
+
+    Only ``R`` is regularised: its variable, the accumulated plastic strain, is
+    known to be non-negative, which the smooth shift relies on. The rate and
+    thermal factors keep the hard floors of the lowerer.
+    """
+    factors = {role: spec.expressions[role] for role in ("R", "H", "Q")}
+    primary = _diff_primary(spec, "R")
+    if primary is not None:
+        factors["R"] = regularise_hardening(factors["R"], primary, target.hardening_regularisation)
+    return factors
 
 
 def _rebind_map(spec: PlasticityCarrierSpec) -> dict[sp.Symbol, sp.Symbol]:
@@ -364,11 +388,12 @@ def emit_carrier(
     """
     active_target = target if target is not None else TiconstitTarget()
     rebind = _rebind_map(spec)
+    factors = _regularised_factors(spec, active_target)
 
     # --- Per-method lowering (independent — no cross-method CSE) --------------
     lowered_by_method: dict[str, LoweredExpr] = {}
     for role in ("R", "H", "Q"):
-        factor = spec.expressions[role]
+        factor = factors[role]
         lowered_by_method[role] = _lower_rebound(factor, rebind, active_target)
 
         # Derivative w.r.t. this factor's own primary variable. A missing binding
@@ -384,11 +409,11 @@ def emit_carrier(
     # per-function / whole-class knobs.
     expr_by_method: dict[str, sp.Expr] = {}
     for role in ("R", "H", "Q"):
-        rebound_factor = spec.expressions[role].subs(rebind)
+        rebound_factor = factors[role].subs(rebind)
         expr_by_method[role] = rebound_factor
         primary = _diff_primary(spec, role)
         diff_symbol = primary if primary is not None else sp.Symbol(METHOD_PRIMARY_VARIABLE[role])
-        expr_by_method[f"d{role}"] = sp.diff(spec.expressions[role], diff_symbol).subs(rebind)
+        expr_by_method[f"d{role}"] = sp.diff(factors[role], diff_symbol).subs(rebind)
     BudgetChecker(active_target).check_all(expr_by_method, lowered_by_method)
 
     # --- Assemble the module --------------------------------------------------

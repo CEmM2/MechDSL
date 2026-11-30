@@ -17,6 +17,11 @@ Covers the five ``test_plan.cases``:
 
 Plus the #1-risk regression test: ``exp`` is NOT guarded.
 
+These cases drive :func:`lower_expression` directly, so they pin the hard-floor
+pass on its own. The carrier emitter first shifts fractional powers of the
+plastic strain in ``R`` (``GuardShift``, see ``test_hardening_regularisation.py``);
+a shifted base is left alone by this pass, which the last test here checks.
+
 The golden patterns are encoded as **string literals** here, transcribed from
 ``NumerixWeave/libs/ticonstit/src/ticonstit/generated/plasticity/swift_voce.py``
 (Cycle 0, hand-authored) ``get_R``. The NumerixWeave file is deliberately NOT
@@ -399,3 +404,14 @@ def test_guarded_printer_renders_markers_directly() -> None:
         TaichiExprPrinter().doprint(GuardFloor(x))
     with pytest.raises(NotImplementedError, match="GuardSignedFloor"):
         TaichiExprPrinter().doprint(GuardSignedFloor(x))
+
+
+def test_shifted_base_is_not_floored() -> None:
+    """A ``GuardShift`` base is positive on its domain: no floor, no signed floor."""
+    from mechdsl.lawgen.guard_transforms import GuardShift
+
+    peeq, n = sp.symbols("peeq n")
+    shifted = GuardShift(peeq, sp.Float(GUARD_FLOOR))
+    assert _lower_one(shifted**n) == "ti.pow((ti.max(peeq, 0.0) + 1e-12), n)"
+    assert _lower_one(sp.sqrt(shifted)) == "ti.sqrt((ti.max(peeq, 0.0) + 1e-12))"
+    assert "ti.select" not in _lower_one(1 / shifted)

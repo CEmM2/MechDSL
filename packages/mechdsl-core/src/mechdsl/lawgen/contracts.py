@@ -24,6 +24,7 @@ natural carrier for the R/H/Q expressions.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING
@@ -33,6 +34,8 @@ from typing import TYPE_CHECKING
 # sp.Symbol)``. SymPy is a first-class mechdsl-core dependency, so the
 # runtime import is cheap and expected.
 import sympy as sp
+
+from mechdsl.lawgen.guard_transforms import HARDENING_REGULARISATION_DEFAULT
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -79,6 +82,12 @@ class TiconstitTarget:
     package: str = TICONSTIT_PACKAGE
     ti_type_default: str = "ti.f64"
 
+    # Regularisation length (units of the accumulated plastic strain) added to
+    # the base of every fractional power of ``p`` in the hardening factor before
+    # it is differentiated, so get_R/get_dR stay an exact pair down to p = 0.
+    # See ``guard_transforms.regularise_hardening``.
+    hardening_regularisation: float = HARDENING_REGULARISATION_DEFAULT
+
     # --- JIT budget knobs (defaults frozen) ---
     max_expr_ops: int = 400
     max_cse_temps_per_func: int = 96
@@ -121,6 +130,16 @@ class TiconstitTarget:
                 )
             if value <= 0:
                 raise ValueError(f"TiconstitTarget.{knob}={value!r} must be a positive integer.")
+        eps = self.hardening_regularisation
+        if type(eps) is not float:
+            raise TypeError(
+                "TiconstitTarget.hardening_regularisation must be a float, got "
+                f"{type(eps).__name__} {eps!r}."
+            )
+        if not (0.0 < eps < math.inf):
+            raise ValueError(
+                f"TiconstitTarget.hardening_regularisation={eps!r} must be positive and finite."
+            )
 
 
 # ---------------------------------------------------------------------------

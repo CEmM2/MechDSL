@@ -189,28 +189,32 @@ class TestImportInvariant:
 class TestDerivativeCorrectness:
     """dR is d(R)/d(peeq): prove the emitted derivative equals the analytic one.
 
-    The emitter auto-differentiates R w.r.t. the plastic strain. Batched CSE would
-    reorganise the structure, but per-method lowering keeps it clean; either way
-    the value must match K*n*(p+p0)**(n-1) + Q*b*exp(-b*p) to machine precision.
+    The emitter regularises R before it differentiates it: the Swift base
+    ``p + p0`` becomes ``max(p + p0, 0) + 1e-12``, so dR is the exact derivative of
+    ``sigma0 + Q*(1 - exp(-b*p)) + K*((p + p0 + 1e-12)**n - p0**n)``. Batched CSE
+    would reorganise the structure, but per-method lowering keeps it clean; either
+    way the value must match that derivative to machine precision.
     """
 
     def test_emitted_dR_matches_analytic_derivative(self) -> None:
         params = {"sigma0": 2.5e8, "Q": 1.2e8, "b": 15.0, "K": 3.0e8, "n": 0.3, "p0": 1e-4}
+        source = _emit_swift_voce()
+        assert "x0 = (ti.max(peeq + self.p0, 0.0) + 1e-12)" in source
+        assert "self.K*self.n*x0**self.n/x0" in source
 
         def analytic_dr(peeq: float) -> float:
-            base = max(peeq + params["p0"], 1e-12)
+            base = peeq + params["p0"] + 1e-12
             return params["Q"] * params["b"] * math.exp(-params["b"] * peeq) + params["K"] * params[
                 "n"
             ] * base ** (params["n"] - 1.0)
 
-        # Re-implement the emitted dR structure (CSE temp x0 + guarded division).
+        # Re-implement the emitted dR structure (CSE temp x0, pinned above).
         def emitted_dr(peeq: float) -> float:
-            x0 = peeq + params["p0"]
-            sel = max(x0, 1e-12) if x0 >= 0 else min(x0, -1e-12)
-            swift = params["K"] * params["n"] * max(x0, 1e-12) ** params["n"] / sel
+            x0 = max(peeq + params["p0"], 0.0) + 1e-12
+            swift = params["K"] * params["n"] * x0 ** params["n"] / x0
             return swift + params["Q"] * params["b"] * math.exp(-params["b"] * peeq)
 
-        for peeq in (1e-3, 1e-2, 0.1, 0.5, 1.0, 1.5):
+        for peeq in (0.0, 1e-3, 1e-2, 0.1, 0.5, 1.0, 1.5):
             assert math.isclose(emitted_dr(peeq), analytic_dr(peeq), rel_tol=1e-10)
 
 
