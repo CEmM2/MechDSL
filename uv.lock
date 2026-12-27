@@ -19,7 +19,7 @@ members = [
 
 [[package]]
 name = "algo2code"
-version = "0.2.2"
+version = "0.2.3"
 source = { editable = "packages/algo2code" }
 
 [[package]]
@@ -606,7 +606,7 @@ wheels = [
 
 [[package]]
 name = "mechdsl-core"
-version = "0.2.2"
+version = "0.2.3"
 source = { editable = "packages/mechdsl-core" }
 dependencies = [
     { name = "algo2code" },
@@ -640,7 +640,7 @@ provides-extras = ["verify"]
 
 [[package]]
 name = "mechdsl-workspace"
-version = "0.2.2"
+version = "0.2.3"
 source = { virtual = "." }
 dependencies = [
     { name = "markdown" },
@@ -1288,7 +1288,7 @@ wheels = [
 
 [[package]]
 name = "ti-runtime"
-version = "0.2.2"
+version = "0.2.3"
 source = { editable = "packages/ti-runtime" }
 dependencies = [
     { name = "taichi" },

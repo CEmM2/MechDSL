@@ -19,7 +19,7 @@ the path for contributors and for anyone who wants the runnable `examples/` tree
 | `pip install ti-runtime` | The neutral Taichi runtime: vector primitives, Tier-1 `@ti.func` helpers, injection seams. ([PyPI](https://pypi.org/project/ti-runtime/)) |
 | `pip install "mechdsl-workbench[mechdsl]"` | The browser workbench plus the engine, in one command. ([PyPI](https://pypi.org/project/mechdsl-workbench/)) |
 
-All five are released together and currently sit at **0.2.2**.
+`mechdsl-core`, `algo2code` and `ti-runtime` are released together and currently sit at **0.2.3**.
 
 ## Requirements
 
