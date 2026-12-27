@@ -35,6 +35,7 @@ _EPS = HARDENING_REGULARISATION_DEFAULT
 p, edot, T = sp.symbols("p edot T")
 A, B, n, K, p0, sigma0, Q, b = sp.symbols("A B n K p0 sigma0 Q b")
 C0, C1, C2, C5, E = sp.symbols("C0 C1 C2 C5 E")
+a = sp.Symbol("a")
 
 # Hardening factors of the shape the law catalogue uses: Johnson-Cook,
 # Zerilli-Armstrong BCC and FCC, and Swift-Voce. The carrier signature has no
@@ -49,6 +50,8 @@ _LAWS: dict[str, tuple[sp.Expr, tuple[str, ...]]] = {
         sigma0 + Q * (1 - sp.exp(-b * p)) + K * ((p + p0) ** n - p0**n),
         ("sigma0", "Q", "b", "K", "n", "p0"),
     ),
+    # Its slope holds the term -K*p/(p + a)**2.
+    "Hyperbolic": (sigma0 + K * p / (p + a), ("sigma0", "K", "a")),
 }
 
 
@@ -187,7 +190,9 @@ class TestTargetKnob:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("law", sorted(_LAWS))
+# The hyperbolic law divides by the strain, so its denominators keep a hard floor;
+# the finite-difference test below covers it.
+@pytest.mark.parametrize("law", sorted(_LAWS.keys() - {"Hyperbolic"}))
 def test_emitted_dR_is_the_symbolic_derivative_of_emitted_R(law: str) -> None:
     """Run the emitted get_R/get_dR on SymPy symbols and differentiate."""
     source = emit_carrier(_spec(law), source_hash=_HASH, generated_by=GENERATED_BY).source
@@ -217,6 +222,8 @@ def _jc_like(source_law: str) -> tuple[str, dict[str, float]]:
         return source_law, {"C0": 0.0, "C2": 8.0e9, "E": 0.05}
     if source_law == "ZerilliArmstrongBCC":
         return source_law, {"C0": 0.0, "C1": 0.0, "E": 0.05, "C5": 2.66e8, "n": 0.289}
+    if source_law == "Hyperbolic":
+        return source_law, {"sigma0": 0.0, "K": 3.0e8, "a": 0.02}
     return source_law, {"sigma0": 0.0, "Q": 0.0, "b": 1.0, "K": 5.0e8, "n": 0.2, "p0": 0.0}
 
 

@@ -299,6 +299,27 @@ def test_division_by_cube_is_parenthesised() -> None:
     assert "/x*x" not in raw
 
 
+def test_negative_quotient_keeps_the_divisor_grouped() -> None:
+    """``-a/x**2`` → ``-a/(x*x)``: the minus sign does not open the divisor."""
+    a, b, x = sp.symbols("a b x")
+
+    assert _lower_one(-a / x**2, guards=False) == "-a/(x*x)"
+    assert _lower_one(-1 / x**2, guards=False) == "-1/(x*x)"
+    assert _lower_one(-a / (x + b) ** 3, guards=False) == "-a/((b + x)*(b + x)*(b + x))"
+
+    signed_floor = "ti.select(x >= 0, ti.max(x, 1e-12), ti.min(x, -1e-12))"
+    assert _lower_one(-a / x**2) == f"-a/({signed_floor}*{signed_floor})"
+
+
+def test_negative_products_that_need_no_brackets_have_none() -> None:
+    """Only a single divisor is bracketed; numerators and grouped divisors are not."""
+    a, b, x = sp.symbols("a b x")
+
+    assert _lower_one(-a * x**2, guards=False) == "-a*x*x"
+    assert _lower_one(-a / (b * x**2), guards=False) == "-a/(b*x*x)"
+    assert _lower_one(-a * x**2 / b**2, guards=False) == "-a*x*x/(b*b)"
+
+
 def test_division_by_power_above_threshold_keeps_pow() -> None:
     """``a/x**5`` (over the inline threshold) stays ``a/x**5`` — correct and safe.
 

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "mechdsl-core"
-version = "0.2.2"
+version = "0.2.3"
 description = "MechDSL core — LaTeX tensor expressions to FEM solver code"
 readme = "README.md"
 license = "MIT"

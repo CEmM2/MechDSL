@@ -182,6 +182,33 @@ class TaichiExprPrinter(StrPrinter):
 
     printmethod = "_taichi"
 
+    #: The power that is the whole denominator of the product being printed.
+    _sole_divisor: sp.Pow | None = None
+
+    def _print_Mul(self, expr: sp.Mul) -> str:
+        """Print a product; :meth:`parenthesize` brackets a power it divides by.
+
+        :meth:`StrPrinter._print_Mul` adds no brackets of its own around a single
+        divisor, and asks for its text at ``Add`` precedence when the product has
+        a minus sign. The product ``x*x`` would then stay open, and ``-a/x**2``
+        would read ``-a/x*x``, which is ``-a``.
+        """
+        divisors = [
+            factor
+            for factor in expr.args
+            if (isinstance(factor, sp.Pow) and factor.exp.as_coeff_Mul()[0] < 0)
+            or (isinstance(factor, sp.Rational) and factor.q != 1)
+        ]
+        sole = divisors[0] if len(divisors) == 1 else None
+        outer = self._sole_divisor
+        self._sole_divisor = (
+            sp.Pow(sole.base, -sole.exp, evaluate=False) if isinstance(sole, sp.Pow) else None
+        )
+        try:
+            return str(super()._print_Mul(expr))
+        finally:
+            self._sole_divisor = outer
+
     def parenthesize(self, item: sp.Basic, level: int, strict: bool = False) -> str:
         """Parenthesise ``item`` at ``level``, treating inlined powers as products.
 
@@ -201,7 +228,12 @@ class TaichiExprPrinter(StrPrinter):
         (``a/(x*x)``) while a standalone ``x**2`` still prints as the bare
         ``x*x``. This also covers the guarded reciprocal
         (``a/x**2`` with guards → ``a/(<signed-floor>*<signed-floor>)``).
+
+        An inlined power that is the only divisor of a product is always wrapped,
+        because a product with a minus sign is printed at ``Add`` precedence.
         """
+        if _inlines_to_product(item) and item == self._sole_divisor:
+            return f"({self._print(item)})"
         eff = PRECEDENCE["Mul"] if _inlines_to_product(item) else precedence(item)
         if (eff < level) or ((not strict) and eff <= level):
             return f"({self._print(item)})"
